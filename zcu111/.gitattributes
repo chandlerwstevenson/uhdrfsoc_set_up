@@ -1,0 +1,6 @@
+# These scripts run on the board (Linux) or in bash on the PC: keep LF line
+# endings in every checkout, whatever core.autocrlf says ("bash\r" otherwise).
+*.sh  text eol=lf
+*.py  text eol=lf
+*.tcl text eol=lf
+*.md  text eol=lf
