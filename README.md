@@ -1,5 +1,11 @@
 <h1 align="center">uhd-rfsoc</h1>
 
+> **About this fork:** it adds a step-by-step [setup guide for the ZCU111](SETUP_GUIDE.md)
+> (a board without internet, a Windows PC for control, checks before you have a host PC,
+> and what host hardware to buy) and the scripts in [`zcu111/`](zcu111/README.md).
+> Everything else is [functions-lab/uhd-rfsoc](https://github.com/functions-lab/uhd-rfsoc)
+> v1.1, unchanged.
+
 <p align="center">
   <a href="https://github.com/functions-lab/uhd-rfsoc/actions/workflows/ci.yml"><img src="https://github.com/functions-lab/uhd-rfsoc/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://arxiv.org/abs/2611.17723"><img src="https://img.shields.io/badge/arXiv-2611.17723-b31b1b?logo=arxiv&logoColor=white" alt="arXiv: 2611.17723"></a>
