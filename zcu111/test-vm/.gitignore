@@ -1,0 +1,3 @@
+# made by `vagrant up` in this folder
+.vagrant/
+*.log

@@ -4,3 +4,4 @@
 *.py  text eol=lf
 *.tcl text eol=lf
 *.md  text eol=lf
+Vagrantfile text eol=lf

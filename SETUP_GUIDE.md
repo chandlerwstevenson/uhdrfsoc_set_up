@@ -14,6 +14,8 @@ already in place. This guide covers the rest:
   and RFSoC 4x2),
 - a board **without internet access**, set up from a **Windows PC**,
 - checking the board **before you have a host PC** or 100G hardware,
+- trying the host software against the board **in a VM on any PC**, before
+  you have the Linux host,
 - **choosing and buying** the host hardware, and
 - writing the SD card **without touching the board** (JTAG), if you have to.
 
@@ -117,7 +119,9 @@ What does **not** work as the host:
 
 - **A Windows PC, including WSL.** The host module needs Linux, DPDK and the
   ConnectX driver (`mlx5`). WSL can't give Linux direct use of a PCIe card,
-  and DPDK needs exactly that.
+  and DPDK needs exactly that. A Linux VM on any PC can still build the host
+  module and control the board through UHD, without streaming
+  ([section 6.3](#63-try-the-host-software-in-a-vm)).
 - **A PC whose only network port is 1, 2.5 or 10 Gb/s.** The board's data
   port runs only at 100 Gb/s, and the lightest stream is about 8 Gb/s
   (1 channel at 491.52 MS/s, 8-bit samples).
@@ -401,6 +405,105 @@ Two things to know:
 A pass shows the FPGA side of the link works. It doesn't test the SFP28
 cages, the cable or a host card, and no packets are sent.
 
+### 6.3 Try the host software in a VM
+
+Before you have the Linux host, an Ubuntu 24.04 virtual machine on the PC
+you already have can:
+
+- build the host module with the same UHD 4.6 and DPDK 23.11 as the real
+  host,
+- run the checks upstream's CI runs, and
+- control the real board through UHD: `uhd_usrp_probe`, sensors, rates and
+  device time.
+
+It can't stream. Samples need the ConnectX card, and a VM can't use one, so
+DPDK runs on a virtual `net_tap0` port instead.
+
+[`zcu111/test-vm/`](zcu111/test-vm/) sets it up with VirtualBox and Vagrant.
+It was tested on Windows 10 with VirtualBox 7.0.20 and Vagrant 2.4.1; any
+PC that runs those should do. The VM takes 3 CPU threads, 6 GB of RAM and
+about 10 GB of disk. It needs hardware virtualization enabled in the BIOS,
+but no reboot and no Windows features, unlike WSL.
+
+1. **Create the VM.** The first run downloads Ubuntu's Vagrant box (about
+   630 MB) and about 150 MB of packages, then clones this repository inside
+   the VM and builds the module:
+
+   ```sh
+   cd zcu111/test-vm
+   vagrant up
+   ```
+
+2. **Open a tunnel to the board's control port** on the PC, and leave it
+   running. `<board>` is whatever address reaches the board over SSH (see
+   [section 4](#network)):
+
+   ```sh
+   ssh -N -L 127.0.0.1:49710:127.0.0.1:49710 xilinx@<board>
+   ```
+
+3. **Talk to the board from the VM:**
+
+   ```sh
+   vagrant ssh
+   ~/uhd-rfsoc/zcu111/test-vm/board-up.sh        # prints "board: OK pong"
+   cd ~/uhd-rfsoc
+   export UHD_RFSOC_MODULE=$PWD/host/build/libuhd_rfsoc.so
+   A=type=rfsoc,addr=127.0.0.1,dpdk_port=net_tap0
+   host/tools/uhd-rfsoc uhd_usrp_probe --args $A
+   host/tools/uhd-rfsoc python3 zcu111/test-vm/sensors.py $A
+   ```
+
+   `board-up.sh` needs running after every VM boot. `uhd_usrp_probe` should
+   show the board and its firmware (excerpt):
+
+   ```
+   |       Device: ZCU111 RFSoC (uhd_rfsoc)
+   |   |       Mboard: ZCU111
+   |   |   serial: ZCU111-XXXXXX
+   |   |   FW Version: uhd_rfsoc_daemon protocol 1
+   |   |   FPGA Version: zcu111_v49_1ch_qsfp_f2_fs4000
+   |   |   |   |   Name: RF-ADC ch0
+   |   |   |   |   Freq range: 0.000 to 4000.000 MHz
+   ```
+
+   `sensors.py` should show `adc_pll_locked`, `dac_pll_locked`, `ref_locked`
+   and `mts_locked` as `true`, and `cmac_aligned` as `false` while no 100G
+   cable is connected. UHD claims the board while either command runs and
+   releases it when it exits.
+
+4. **The checks upstream's CI runs**, in `~/uhd-rfsoc`:
+
+   ```sh
+   UHD_MODULE_PATH=$PWD/host/build/libuhd_rfsoc.so uhd_find_devices --args type=rfsoc
+   host/build/rfsoc_kernel_check
+   python3 -m unittest discover -s rfsoc/server/tests
+   ```
+
+   CI passes `uhd_find_devices` when it prints no errors, and
+   "No UHD Devices Found" is the normal result here. Discovery is a UDP
+   broadcast, which doesn't cross the VM's network or the tunnel, so give
+   `addr=` instead. The kernel check compares the AVX-512 code with the plain
+   code; on a CPU without AVX-512 it checks only the plain code. The unit
+   tests skip the cases that need the `bitstreams` submodule.
+
+Why the tunnel and the relay:
+
+- **The tunnel** works whatever the network between the PC and the board,
+  even when the PC only reaches the board over IPv6 link-local or from
+  another subnet. VirtualBox's NAT lets the VM reach the PC's own
+  127.0.0.1 as `10.0.2.2`.
+- **The relay.** The daemon reports its address as `127.0.0.1`, where the
+  tunnel ends on the board, and UHD then connects to the reported address.
+  So `board-up.sh` starts [`relay.py`](zcu111/test-vm/relay.py), which
+  relays the VM's own `127.0.0.1:49710` to `10.0.2.2:49710`.
+
+If the PC itself has an IPv4 route to the board, `addr=<board IPv4>` without
+the tunnel and relay may also work, through VirtualBox's NAT. That is
+untested.
+
+`vagrant halt` stops the VM; `vagrant destroy` deletes it.
+
 ## 7. Set up the host PC
 
 When you have the hardware from [section 2](#for-streaming-section-7):
@@ -461,6 +564,9 @@ The daemon refuses combinations that don't fit. More in upstream's
 | `refusing: no v49 build loaded` from `watch_link.py` | no uhd-rfsoc bitstream loaded | start the daemon once, which loads one, then rerun |
 | `claim: ERR claimed` from `board_status.py` | a UHD application holds the board | close it, or wait |
 | Gen1 warnings at daemon start (clock distribution, no DSA, temperatures `n/a`) | the ZCU111 lacks those features | nothing; expected |
+| test VM: `vagrant up` times out waiting for the machine to boot; the VM console shows `rcu_preempt detected expedited stalls` | VirtualBox 7.0's default KVM paravirtualization with Ubuntu 24.04's kernel | use the Vagrantfile in `zcu111/test-vm/`, which turns it and x2APIC off |
+| test VM: `dpdk_tx_core must differ from dpdk_main_core` | fewer than 3 CPUs in the VM | give it 3 (the Vagrantfile does) |
+| test VM: `cannot connect to control port 127.0.0.1:49710` | the relay or the tunnel isn't running | open the tunnel on the PC, then run `board-up.sh` in the VM |
 
 ## 9. What was tested
 
@@ -475,6 +581,16 @@ bitstreams for PYNQ 3.1, 6 to 7 December 2026, without a host PC:
 | 100G clocks | GT reference (Si570) 156.254 MHz; MAC user clock 322.275 MHz |
 | daemon | serves the 1-channel 4000 MS/s build; every `*_locked` sensor true |
 | 100G loopback | aligned in 12 of 12 readings, all 4 error-correction lanes locked, no faults |
+
+On 12 December 2026, the host module in the test VM
+([section 6.3](#63-try-the-host-software-in-a-vm)): Ubuntu 24.04.3 in
+VirtualBox 7.0.20 on a Windows 10 laptop (2-core i5-6300U, AVX2, no AVX-512):
+
+| check | result |
+|---|---|
+| build | against Ubuntu's UHD 4.6.0.0 and DPDK 23.11.7, about 2 minutes on 2 CPUs |
+| CI's no-board checks | module loads; `uhd_find_devices` without errors; kernel check plain code only, 0 mismatches; daemon unit tests 52 run, 10 skipped |
+| control path to the board | `uhd_usrp_probe` and every sensor read through UHD's Python API, over the SSH tunnel; the board released afterwards |
 
 Not tested yet: streaming to a host (no 100G card or cable yet), the other
 seven builds, RF performance, and the SFP28 cages with a real cable.

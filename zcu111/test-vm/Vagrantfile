@@ -1,0 +1,35 @@
+# Ubuntu 24.04 VM for the uhd-rfsoc host module, for a PC that isn't a Linux
+# host with a ConnectX card. It builds the module, runs the checks upstream's
+# CI runs, and drives a real board's control port through UHD. It can't
+# stream: samples need the ConnectX card, which a VM can't use.
+# See SETUP_GUIDE.md, section 6.3.
+#
+#   vagrant up        first run: downloads the box, installs UHD 4.6 and
+#                     DPDK 23.11 from Ubuntu's packages, clones and builds
+#   vagrant ssh       log in, then: ~/uhd-rfsoc/zcu111/test-vm/board-up.sh
+#   vagrant halt      stop
+#   vagrant destroy   delete
+#
+# UHD_RFSOC_REPO and UHD_RFSOC_REF (environment variables, read at the first
+# `vagrant up`) choose what gets cloned.
+REPO = ENV.fetch("UHD_RFSOC_REPO", "https://github.com/chandlerwstevenson/uhdrfsoc_set_up.git")
+REF  = ENV.fetch("UHD_RFSOC_REF", "main")
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "bento/ubuntu-24.04"
+  config.vm.hostname = "uhd-rfsoc"
+  # the source is cloned inside the VM (LF line endings, fast disk)
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  config.vm.provider "virtualbox" do |vb|
+    vb.memory = 6144
+    # 3: the module's DPDK layout needs separate main, RX and TX cores
+    vb.cpus = 3
+    vb.gui = false
+    # Ubuntu 24.04's kernel froze at boot on VirtualBox 7.0.20 with the
+    # defaults (rcu_preempt expedited stalls on CPU 0)
+    vb.customize ["modifyvm", :id, "--paravirtprovider", "none", "--x2apic", "off"]
+  end
+
+  config.vm.provision "shell", path: "provision.sh", args: [REPO, REF]
+end
