@@ -21,6 +21,11 @@ already in place. This guide covers the rest:
 
 What was tested on this board is listed in [section 9](#9-what-was-tested).
 
+No 100G hardware at all, just a laptop? uhd-rfsoc can't stream to 1 GbE.
+[`play_capture/`](play_capture/) is a separate small design that plays and
+captures bursts through on-chip memory and hands them to a laptop over SSH.
+[play_capture/HOW_IT_WAS_BUILT.md](play_capture/HOW_IT_WAS_BUILT.md) explains it.
+
 ## Contents
 
 1. [How it fits together](#1-how-it-fits-together)
