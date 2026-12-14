@@ -35,6 +35,8 @@ What is in the folder:
   without hardware (`mock_board.py`)
 - `laptop/`: the laptop client (`pc_client.py`), which needs only Python 3
   and `ssh`, with no extra packages
+- `notebooks/`: a Jupyter notebook for transmitting through antennas,
+  with checks that keep the signal inside an allowed band (step 5)
 
 ## 1. Build the bitstream
 
@@ -90,10 +92,11 @@ python play_capture/laptop/pc_client.py smoke
 ```
 
 With nothing plugged into the board's RF connectors, the check "tone comes
-back" may only warn. In that case the tone reaches the receiver only by
-leaking weakly across the board. To get a real signal, connect a DAC229
-output to the ADC224 channel 0 input through an attenuator, or fit
-antennas.
+back" only warns: an earlier test found no measurable leakage from the
+transmitters to the receiver across the board. To get a real signal,
+connect a DAC229 output to the ADC224 channel 0 input (socket J4 on the
+XM500 card) through a 20–30 dB attenuator. For antennas, use the notebook
+in step 5 instead.
 
 The other commands:
 
@@ -119,7 +122,42 @@ d = np.fromfile("capture.iq", "<i2").reshape(-1, 2)
 x = d[:, 0] + 1j * d[:, 1]
 ```
 
-## 5. Go back to uhd-rfsoc
+## 5. Over the air, from a notebook
+
+`notebooks/wireless_tx.ipynb` sends a waveform through antennas and records
+what comes back. Before sending, it checks that the whole transmission stays
+inside a band you are allowed to use and under a level cap, and it switches
+off every transmitter except the one with the antenna. It runs in the
+board's own Jupyter and talks to the board program the same way the laptop
+does, so start the board program first (step 3).
+
+Put the notebook and the client side by side in the board's notebook folder:
+
+```bash
+ssh xilinx@<board> 'mkdir -p ~/jupyter_notebooks/play_capture'
+scp play_capture/notebooks/wireless_tx.ipynb play_capture/laptop/pc_client.py xilinx@<board>:jupyter_notebooks/play_capture/
+```
+
+Then open a tunnel to the board's Jupyter, browse to
+`http://localhost:9090/notebooks/play_capture/wireless_tx.ipynb`, and log in
+with the Jupyter password:
+
+```bash
+ssh -N -L 127.0.0.1:9090:127.0.0.1:9090 xilinx@<board>
+```
+
+With `TRANSMIT = False`, the default, the notebook only listens. The
+checklist at its top says what must be in place before setting it to
+`True`: antennas on J5 or J6 (transmit) and J4 (receive), a band-pass
+filter, and permission for the band. It starts on 902–928 MHz, the US
+licence-free band.
+
+Once antennas are fitted, take care with the commands in step 4. The board
+program starts tuned to 1000 MHz, which is in a band used by aircraft
+navigation, and the smoke test and `tone` transmit there unless you retune
+first.
+
+## 6. Go back to uhd-rfsoc
 
 Stop the board program with Ctrl-C, then restart uhd-rfsoc's service:
 
