@@ -1,0 +1,7 @@
+# Vivado 2026.2 for PYNQ 3.1 (V49_VERSIONS_FILE for build_replay.ps1).
+# 2026.2's catalog has every IP the ZCU111 design names at its 2021.1 version
+# except these two (the same as 2024.1's lines in fpga/flow/versions.txt).
+pynq 2.7 2021.1 default
+pynq 3.1 2026.2
+ip 2026.2 usp_rf_data_converter 2.6
+ip 2026.2 zynq_ultra_ps_e 3.5
