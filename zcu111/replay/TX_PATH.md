@@ -24,8 +24,8 @@ replay.py  writes a waveform into the replay memory
 replay memory, playing in a loop
    │                    joined to the player's spare input   bd_replay.tcl:37
    ▼
-udp_player             replay.py switches its DAC source     replay.py:234
-   │                   to the replay (stop switches back)    replay.py:247
+udp_player             replay.py switches its DAC source     replay.py:252
+   │                   to the replay (stop switches back)    replay.py:265
    ▼
 channel 0's DAC stream, wired to the converter               zcu111_uhd_v49_320m.tcl:1110
    │                   chosen by the channel rule            zcu111_uhd_v49_320m.tcl:540
@@ -56,7 +56,7 @@ boards.py:119          dac_slice: the service's copy of the channel rule
 ```
 
 The `0` in `set_tx_freq 0` is the channel number. replay.py always sends
-channel 0 (replay.py:147).
+channel 0 (replay.py:159).
 
 ## Which channel comes out where
 

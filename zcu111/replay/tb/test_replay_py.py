@@ -192,5 +192,27 @@ check(exits(R.daemon_setup, Args(tx_mhz=915)), "claimed daemon: freq set silentl
 s = socket.socket(); s.bind(("127.0.0.1", 0)); R.DAEMON = s.getsockname(); s.close()
 check(exits(R.daemon_setup, Args()), "no daemon and no --rate accepted")
 
+# ---- refusals that must not reach the daemon ----------------------------------------
+# releasing a daemon claim switches the DAC back to the player, which would stop
+# a running replay: a bad file or an impossible offset is refused first
+geteuid = getattr(R.os, "geteuid", None)
+R.os.geteuid = lambda: 0
+try:
+    with tempfile.TemporaryDirectory() as tmp:
+        too_long = os.path.join(tmp, "long.npy")
+        np.save(too_long, np.ones(70000, complex))
+        zeros = os.path.join(tmp, "zeros.npy")
+        np.save(zeros, np.zeros(64, complex))
+        for argv in (["play", too_long], ["play", zeros], ["play", os.path.join(tmp, "missing.iq")],
+                     ["tone", "1500"], ["tone", "300", "--rate", "500"]):
+            d = FakeDaemon(); d.start(); R.DAEMON = d.addr
+            check(exits(R.main, argv), f"{argv[0]} {argv[1:]} accepted")
+            check(d.log == [], f"{argv[0]} {argv[1:]}: daemon asked before the refusal: {d.log}")
+finally:
+    if geteuid is None:
+        del R.os.geteuid
+    else:
+        R.os.geteuid = geteuid
+
 print("PASS: replay.py" if not fails else f"FAILED: {len(fails)}")
 sys.exit(1 if fails else 0)

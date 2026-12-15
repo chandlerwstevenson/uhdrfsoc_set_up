@@ -7,8 +7,9 @@ service still sets the frequency, exactly as it would for UHD. The tone
 switches on and off on command, which proves it is yours.
 
 It takes about 15 minutes once the hardware is in place. Every command runs
-in PowerShell on the laptop. The ones marked **password** stop and ask for
-the board's `xilinx` password.
+in PowerShell on the laptop. The ones marked **password** use `sudo`. This
+board's `sudo` no longer asks for a password (set up on 14 December 2026); on
+a board where it still asks, type the `xilinx` password.
 
 ## 1. What you need
 

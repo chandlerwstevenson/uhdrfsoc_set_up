@@ -13,10 +13,16 @@ Run on the board, as root, with the replay bitstream loaded by the daemon:
   sudo ... replay.py stop                   # back to the normal player (DAC gets zeros)
 
 tone and play load the memory, then switch udp_player's DAC source to the
-replay (its CTRL dac_src = 0). The daemon switches it back to the player
-whenever it reloads the FPGA (any rate change, set_channels, a restart), and a
-reload also clears the memory: set the rate first, then run tone / play, and
-run them again after a rate change.
+replay (its CTRL dac_src = 0). The daemon switches it back to the player, which
+stops the transmission, whenever a claim on it is released: when a UHD program
+or uhd_usrp_probe ends, and during this script's own tone / play, which then
+switch it back to the replay. So a tone or play that is refused after it has
+asked the daemon leaves the transmitter stopped. A play checks its file before
+it asks the daemon, so a bad file changes nothing. The daemon also switches
+the DAC back, and clears the memory, when it reloads the FPGA (set_channels, a
+restart). A rate change on this build is a run-time retune of the converters
+(about 1 s), not a reload; tone / play set the rate before they load the
+memory.
 
 Memory: up to 65536 complex samples (8192 words of 8), played in a loop with
 no gaps at the DAC rate (2000, 1000 or 500 MS/s for this build). The script
@@ -50,6 +56,7 @@ PLY_CTRL_DAC_SRC = 1 << 1       # 1 = the player (the daemon's setting), 0 = s_a
 GPIO_DATA1, GPIO_DATA2 = 0x0, 0x8
 S = 8                           # samples per memory word
 MAX_SAMPLES = MEM_BYTES // 4    # 65536
+MAX_RATE_MSPS = 2000            # this build's fastest TX rate
 STATUS_ID = 0x52
 DAEMON = ("127.0.0.1", 49710)
 FULL = 32767
@@ -88,6 +95,11 @@ def check_bitstream(state_file: str = STATE_FILE) -> str:
 
 
 def open_mmio():
+    # PYNQ finds the FPGA through XRT, and only with XILINX_XRT set. A login
+    # shell sets it (/etc/profile.d/xrt_setup.sh), but plain `sudo` drops it,
+    # and PYNQ then fails with "No Devices Found" (run_daemon.sh passes it
+    # with `sudo env`).
+    os.environ.setdefault("XILINX_XRT", "/usr")
     from pynq import MMIO
     return MMIO(REPLAY_CTL, 0x10000), MMIO(REPLAY_MEM, MEM_BYTES), MMIO(PLAYER, 0x10000)
 
@@ -141,7 +153,7 @@ def daemon_setup(args) -> float:
     try:
         if args.rate is not None:
             print(f"set_tx_rate -> {d.ok(f'set_tx_rate 0 {args.rate * 1e6:.0f}')} "
-                  "(the FPGA reloads on a rate change)")
+                  "(the daemon retunes the converters)")
         rate = float(d.ok("get_tx_rate 0").split()[0])
         if args.tx_mhz is not None:
             print(f"set_tx_freq -> {d.ok(f'set_tx_freq 0 {args.tx_mhz * 1e6:.0f}')}")
@@ -160,7 +172,8 @@ def daemon_setup(args) -> float:
 def tone(offset_hz: float, rate: float, amp: float):
     """-> (int16 I,Q interleaved, actual offset): a loop of whole cycles."""
     if abs(offset_hz) >= rate / 2:
-        sys.exit(f"offset {offset_hz / 1e6:g} MHz is outside +-{rate / 2e6:g} MHz (rate {rate / 1e6:g} MS/s)")
+        sys.exit(f"offset {offset_hz / 1e6:g} MHz is outside +-{rate / 2e6:g} MHz (rate {rate / 1e6:g} MS/s); "
+                 "the transmitter is now stopped")
     r = Fraction(offset_hz / rate).limit_denominator(MAX_SAMPLES)
     n = r.denominator * S // math.gcd(r.denominator, S)       # lcm(q, 8)
     if n <= MAX_SAMPLES and abs(float(r) * rate - offset_hz) < 1.0:
@@ -181,13 +194,18 @@ def interleave(x: np.ndarray) -> np.ndarray:
 
 
 def load_file(path: str, amp: float) -> np.ndarray:
+    try:
+        if path.endswith(".npy"):
+            x = np.load(path).astype(np.complex128).ravel()
+        else:
+            iq = np.fromfile(path, dtype="<i2")
+    except (OSError, ValueError, TypeError) as e:
+        sys.exit(f"{path}: cannot read it ({e})")
     if path.endswith(".npy"):
-        x = np.load(path).astype(np.complex128).ravel()
         peak = np.max(np.abs(np.concatenate([x.real, x.imag]))) if len(x) else 0
         if peak == 0:
             sys.exit(f"{path}: all zeros")
         return interleave(x / peak * amp * FULL)
-    iq = np.fromfile(path, dtype="<i2")
     if len(iq) % 2:
         sys.exit(f"{path}: odd number of int16 values (want I,Q pairs)")
     return iq
@@ -271,7 +289,7 @@ def main(argv=None) -> None:
         p.add_argument("--amp", type=float, default=0.5,
                        help="amplitude, fraction of full scale (tone, .npy) [%(default)s]")
         p.add_argument("--rate", type=float, default=None,
-                       help="set the TX rate first (MS/s; reloads the FPGA); also the rate "
+                       help="set the TX rate first (MS/s: 2000, 1000 or 500); also the rate "
                             "assumed if the daemon cannot be asked")
         p.add_argument("--tx-mhz", type=float, default=None, help="set the TX frequency (MHz)")
         p.add_argument("--gain", type=float, default=None, help="set the TX gain (dB)")
@@ -280,6 +298,12 @@ def main(argv=None) -> None:
         sys.exit("run as root: sudo /usr/local/share/pynq-venv/bin/python replay.py ...")
     if a.cmd in ("tone", "play") and not 0 < a.amp <= 1:
         sys.exit("--amp must be in (0, 1]")
+    # Check what can be checked before asking the daemon: releasing its claim
+    # switches the DAC back to the player, which would stop a running replay.
+    if a.cmd == "play":
+        iq = fit_loop(load_file(a.file, a.amp))
+    elif a.cmd == "tone" and abs(a.offset_mhz) >= (a.rate or MAX_RATE_MSPS) / 2:
+        sys.exit(f"offset {a.offset_mhz:g} MHz is outside +-{(a.rate or MAX_RATE_MSPS) / 2:g} MHz")
 
     rate = daemon_setup(a) if a.cmd in ("tone", "play") else None
     bit = check_bitstream()        # after any rate change: the daemon may have reloaded
@@ -293,9 +317,8 @@ def main(argv=None) -> None:
         if a.cmd == "tone":
             iq, f = tone(a.offset_mhz * 1e6, rate, a.amp)
             print(f"tone at {f / 1e6:+.6f} MHz from the TX frequency, amplitude {a.amp:g} of full scale")
-        else:
-            iq = load_file(a.file, a.amp)
-        play(ctl, mem, ply, fit_loop(iq))
+            iq = fit_loop(iq)
+        play(ctl, mem, ply, iq)
 
 
 if __name__ == "__main__":
