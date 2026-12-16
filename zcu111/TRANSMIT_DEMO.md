@@ -260,13 +260,15 @@ command. A scope shows each signal's shape; a spectrum analyzer shows its
 spectrum.
 
 Start after step 6.1 (the replay version loaded), logged in to the board with
-the `replay` alias from section 5. The demos use 100 MHz, so that a scope can
-show them too.
+the `replay` alias from section 5. The demos are centred on 915 MHz, like
+section 6. Any centre from about 60 to 1850 MHz works: change `--tx-mhz` in
+the commands, or give it to `tx_demos.sh` as `TX_MHZ` (7.2).
 
-Every demo was checked on this board on 14 December 2026: it loads, plays
-(`playing=True`, no underflow) and reads back from the memory exactly as
-made. What the scope and analyzer show below is worked out from the
-signals; it has not been confirmed on an instrument yet.
+Every demo was checked on this board on 14 December 2026, then at 100 MHz:
+it loads, plays (`playing=True`, no underflow) and reads back from the
+memory exactly as made. Moving to 915 MHz changes only the `--tx-mhz` each
+one is played at. What the scope and analyzer show below is worked out from
+the signals; it has not been confirmed on an instrument yet.
 
 ### 7.1 Connect a scope or an analyzer
 
@@ -278,8 +280,38 @@ XM500 J27 ──[DC block]──[50 Ω terminator]
 ```
 
 Without DC blocks, set the scope input to 1 MΩ with AC coupling instead.
-The scope needs a bandwidth of 200 MHz or more for the 100 MHz signals.
-Set its trigger to *normal* mode, so that it waits for the signal.
+The scope needs a bandwidth of 2 GHz or more for the 915 MHz signals.
+Set its trigger to *normal* mode, so that it waits for the signal. In
+normal mode the screen keeps the last capture after the signal stops (the
+scope shows "Trig'd?"); switch to *auto* to see the live input.
+
+**Make the record long enough.** The scope captures 10 divisions of time,
+and its FFT cannot show detail finer than about 1.5 divided by that time
+(the RBW it displays). At 2 ns/div the record is 20 ns and the RBW about
+75 MHz, so every demo looks the same: a plain 915 MHz sine, and one hump in
+the spectrum. Use these instead:
+
+| To see | Time/div | Record | FFT |
+|---|---|---|---|
+| Every spectrum except the pulse lines | 2 µs/div | 20 µs | centre 915 MHz, span 50 MHz, RBW under 100 kHz |
+| The pulse's lines 100 kHz apart | 20 µs/div | 200 µs | centre 915 MHz, span 10 MHz, RBW under 10 kHz |
+| Each signal's shape in time | the "On a scope" column of 7.3 | | |
+
+The sample rate must stay above about 4 GSa/s, or the 915 MHz carrier
+aliases. At long time bases a scope may lower it to fit its memory; if so,
+raise the memory depth.
+
+On the Keysight UXR:
+
+1. **Time base:** turn the large knob at the top right of the front panel
+   (labelled "Push for Fine") until the box under the trace reads
+   `2.00 µs/`. Or tap that box and type the value.
+2. **FFT:** tap `Span` under the spectrum and enter 50 MHz; tap `CF` and
+   enter 915 MHz. These have no knob.
+3. **Check the top bar:** the sample rate (`128 GSa/s`) should not have
+   dropped below 4 GSa/s, and the memory (`kpts`) should have grown to about
+   2.56 Mpts at 2 µs/div. If not, tap the `kpts` box and set 2.56 M or
+   more.
 
 ### 7.2 Run them all in one go
 
@@ -292,13 +324,15 @@ checks each one. It takes about 4 minutes. It starts like this and ends with
 `== transmitter stopped` and `== all demos played`:
 
 ```
-== tone: a steady 100 MHz tone. Scope: 5 ns/div. Analyzer: a peak at 100 MHz, and a weaker copy at 3900 MHz
-  on   tone at 100 MHz
-== amp: 100 MHz at 0.1, 0.25, 0.5, 1.0 of full scale. Scope: the height in proportion. Analyzer: -14, -6, 0, +6 dB from 0.5
+== tone: a steady 915 MHz tone. Scope: a sine with a 1.09 ns period. Analyzer: a peak at 915 MHz, and a weaker copy at 3085 MHz
+  on   tone at 915 MHz
+== amp: 915 MHz at 0.1, 0.25, 0.5, 1.0 of full scale. Scope: the height in proportion. Analyzer: -14, -6, 0, +6 dB from 0.5
   on   amplitude 0.1
 ```
 
 - `./tx_demos.sh 30` gives each demo 30 seconds.
+- `TX_MHZ=100 ./tx_demos.sh` centres every demo on 100 MHz instead of 915.
+  Any value from 60 to 1850 works.
 - `./tx_demos.sh 10 pulse am` plays only those. The names are `tone amp freq
   pulse chirp twotone am bpsk ofdm rates`.
 - Ctrl-C stops it and switches the transmitter off.
@@ -327,17 +361,19 @@ Then play any of them. Each `replay` command replaces the signal before it:
 
 | Signal | Command | On a scope | On an analyzer |
 |---|---|---|---|
-| Steady tone | `replay tone 0 --rate 2000 --tx-mhz 100` | 5 ns/div: a sine with a 10 ns period | Span 10 MHz: one peak at 100 MHz. Also a weaker copy at 3900 MHz (4000 − 100), which the converter always makes |
-| Pulses | `replay play pulse.npy --rate 2000 --tx-mhz 100` | 2 µs/div: 1 µs bursts every 10 µs | Span 10 MHz, resolution bandwidth 10 kHz: lines 100 kHz apart under a hump, with nulls every 1 MHz from 100 MHz |
-| Chirp, for a scope | `replay play chirp.npy --rate 2000 --tx-mhz 5` | 1 µs/div: the wave tightens from 1 to 9 MHz over 10 µs, then starts again | Centre 5 MHz, span 20 MHz: a flat block from 1 to 9 MHz |
-| Chirp, for an analyzer | `replay play chirp100.npy --rate 2000 --tx-mhz 100` | A band of constant height | Span 200 MHz: a flat block from 50 to 150 MHz |
-| Two tones | `replay play twotone.npy --rate 2000 --tx-mhz 100` | 50 ns/div: the height swells and fades every 200 ns | Span 30 MHz: equal peaks at 97.5 and 102.5 MHz. Distortion shows as smaller peaks at 92.5 and 107.5 MHz |
-| AM | `replay play am.npy --rate 2000 --tx-mhz 100` | 200 ns/div: an envelope repeating every 1 µs, its narrowest points a third of its widest | Span 5 MHz: the carrier at 100 MHz and sidebands at 99 and 101 MHz, 12 dB below it |
-| BPSK | `replay play bpsk.npy --rate 2000 --tx-mhz 100` | 20 ns/div: the wave jumps by half a cycle where a bit changes, at most every 100 ns | Span 50 MHz: a hump at 100 MHz with nulls at 90 and 110 MHz |
-| OFDM | `replay play ofdm.npy --rate 500 --tx-mhz 100` | 20 µs/div: noise-like, with a flat 2 µs gap once per 130 µs frame | Span 50 MHz: a flat block 20 MHz wide, from 90 to 110 MHz |
+| Steady tone | `replay tone 0 --rate 2000 --tx-mhz 915` | 1 ns/div: a sine with a 1.09 ns period | Span 10 MHz: one peak at 915 MHz. Also a weaker copy at 3085 MHz (4000 − 915), which the converter always makes |
+| Pulses | `replay play pulse.npy --rate 2000 --tx-mhz 915` | 2 µs/div: 1 µs bursts every 10 µs | Span 10 MHz, resolution bandwidth 10 kHz: lines 100 kHz apart under a hump, with nulls every 1 MHz from 915 MHz |
+| Chirp, 8 MHz | `replay play chirp.npy --rate 2000 --tx-mhz 915` | A band of constant height | Span 20 MHz: a flat block from 911 to 919 MHz |
+| Chirp, 100 MHz | `replay play chirp100.npy --rate 2000 --tx-mhz 915` | A band of constant height | Span 200 MHz: a flat block from 865 to 965 MHz |
+| Two tones | `replay play twotone.npy --rate 2000 --tx-mhz 915` | 50 ns/div: the height swells and fades every 200 ns | Span 30 MHz: equal peaks at 912.5 and 917.5 MHz. Distortion shows as smaller peaks at 907.5 and 922.5 MHz |
+| AM | `replay play am.npy --rate 2000 --tx-mhz 915` | 200 ns/div: an envelope repeating every 1 µs, its narrowest points a third of its widest | Span 5 MHz: the carrier at 915 MHz and sidebands at 914 and 916 MHz, 12 dB below it |
+| BPSK | `replay play bpsk.npy --rate 2000 --tx-mhz 915` | 20 ns/div: the wave jumps by half a cycle where a bit changes, at most every 100 ns | Span 50 MHz: a hump at 915 MHz with nulls at 905 and 925 MHz |
+| OFDM | `replay play ofdm.npy --rate 500 --tx-mhz 915` | 20 µs/div: noise-like, with a flat 2 µs gap once per 130 µs frame | Span 50 MHz: a flat block 20 MHz wide, from 905 to 925 MHz |
 
-The analyzer settings are those of section 3, with the centre at 100 MHz
-unless the table says otherwise.
+The analyzer settings are those of section 3, with the centre at 915 MHz
+unless the table says otherwise. To watch the chirp sweep on a scope, play
+`chirp.npy` at `--tx-mhz 5` instead (1 µs/div: the wave tightens from 1 to
+9 MHz over 10 µs, then starts again).
 
 ### 7.4 Steps in level, frequency and rate
 
@@ -347,29 +383,29 @@ about a second at each step while `replay` reloads.
 The level, at 0.1, 0.25, 0.5 and 1 of full scale:
 
 ```bash
-for a in 0.1 0.25 0.5 1.0; do replay tone 0 --rate 2000 --tx-mhz 100 --amp $a; sleep 5; done
+for a in 0.1 0.25 0.5 1.0; do replay tone 0 --rate 2000 --tx-mhz 915 --amp $a; sleep 5; done
 ```
 
 **On a scope:** the height grows in the same proportions. **On an
 analyzer:** the peak at −14, −6, 0 and +6 dB, taking 0.5 as 0 dB.
 
-The frequency, at 50, 100, 150 and 200 MHz:
+The frequency, at 865, 915, 965 and 1015 MHz:
 
 ```bash
-for f in 50 100 150 200; do replay tone 0 --rate 2000 --tx-mhz $f; sleep 5; done
+for f in 865 915 965 1015; do replay tone 0 --rate 2000 --tx-mhz $f; sleep 5; done
 ```
 
-**On a scope:** a period of 20, 10, 6.7 and 5 ns. **On an analyzer** (centre
-125 MHz, span 200 MHz): the peak jumps along.
+**On a scope:** a period of 1.16, 1.09, 1.04 and 0.99 ns. **On an analyzer**
+(centre 940 MHz, span 200 MHz): the peak jumps along.
 
 The sample rate, with the OFDM file from 7.3 played at 500, 1000 and 2000
 MS/s:
 
 ```bash
-for r in 500 1000 2000; do replay play ofdm.npy --rate $r --tx-mhz 100; sleep 5; done
+for r in 500 1000 2000; do replay play ofdm.npy --rate $r --tx-mhz 915; sleep 5; done
 ```
 
-**On an analyzer** (span 100 MHz): the block is 20, then 40, then 80 MHz
+**On an analyzer** (centre 915 MHz, span 100 MHz): the block is 20, then 40, then 80 MHz
 wide. The samples are the same, but sent faster they take more bandwidth.
 
 Stop with:

@@ -7,7 +7,7 @@ tones, AM and BPSK.
   python make_waves.py twotone          # two tones 5 MHz apart
   python make_waves.py am               # 1 MHz envelope, depth 0.5
   python make_waves.py bpsk             # random bits at 10 Msymbol/s
-  sudo ... replay.py play pulse.npy --rate 2000 --tx-mhz 100
+  sudo ... replay.py play pulse.npy --rate 2000 --tx-mhz 915
 
 Each writes <kind>.npy (complex baseband samples at --rate, centred on the TX
 frequency) and <kind>.json (the settings, and what a scope and an analyzer
@@ -262,7 +262,7 @@ def main(argv=None) -> None:
     print(f"on a scope: {scope}")
     print(f"on an analyzer: {analyzer}")
     print(f"wrote {a.out} and {meta}")
-    print(f"send it: {REPLAY} play {a.out} --rate {a.rate:g} --tx-mhz 100")
+    print(f"send it: {REPLAY} play {a.out} --rate {a.rate:g} --tx-mhz 915")
 
 
 if __name__ == "__main__":
