@@ -7,6 +7,9 @@ xelab.pb
 # captures written by laptop/pc_client.py
 *.iq
 laptop/*.json
+laptop/*.csv
 # notebook runs
 notebooks/captures/
 .ipynb_checkpoints/
+# synthetic recordings made with laptop/chan_est.py simulate
+synthetic/
